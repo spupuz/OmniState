@@ -10,6 +10,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse
@@ -23,6 +24,24 @@ from .supermemory_client import SupermemoryClient, SupermemoryError
 from .version import get_version
 
 DASHBOARD_DIR = Path(__file__).parent / "dashboard"
+
+
+def _same_origin_referer(referer: str, host: str) -> bool:
+    """True when the Referer URL points exactly at this server's host.
+
+    Uses an exact netloc comparison so a referer like
+    ``http://host.evil.com/`` does not prefix-match host ``host``, and so an
+    empty/missing host can never let an arbitrary https referer through.
+    """
+    if not referer or not host:
+        return False
+    try:
+        netloc = urlparse(referer).netloc
+    except ValueError:
+        return False
+    if netloc and urlparse(referer).scheme in ("http", "https"):
+        return netloc.lower() == host.lower()
+    return False
 
 
 def _download_no_redirect(url: str, *, timeout: int) -> bytes:
@@ -375,7 +394,10 @@ class App:
                 accept = request.headers.get("accept", "")
                 referer = request.headers.get("referer", "")
                 host = request.headers.get("host", "")
-                is_browser = "text/html" in accept or (referer and host and referer.startswith(f"http://{host}") or referer.startswith(f"https://{host}"))
+                # Referer uses an exact netloc comparison: a crafted referer such
+                # as http://host.evil.com must not prefix-match host, and an
+                # empty host must not let an arbitrary https referer through.
+                is_browser = "text/html" in accept or _same_origin_referer(referer, host)
                 if is_browser and path.startswith("/api/"):
                     return await call_next(request)
             protected = path.startswith("/api/") or path.startswith("/mcp")
