@@ -233,6 +233,8 @@ CREATE INDEX IF NOT EXISTS idx_memory_updated ON memory(updated_at, project_id);
 CREATE INDEX IF NOT EXISTS idx_memory_scope_lifecycle ON memory(scope, lifecycle_state);
 CREATE INDEX IF NOT EXISTS idx_memory_project_updated ON memory(project_id, updated_at);
 CREATE INDEX IF NOT EXISTS idx_memory_scope_lifecycle_updated ON memory(scope, lifecycle_state, updated_at);
+-- ⚡ Bolt: Composite index for frequent project-scoped queries filtering by kind and lifecycle_state with created_at ordering
+CREATE INDEX IF NOT EXISTS idx_memory_project_kind_lifecycle_created ON memory(project_id, kind, lifecycle_state, created_at);
 CREATE INDEX IF NOT EXISTS idx_feedback_memory ON memory_feedback(memory_id);
 CREATE INDEX IF NOT EXISTS idx_feedback_memory_created ON memory_feedback(memory_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_gh_repos_scan ON gh_repos(scan_id);
