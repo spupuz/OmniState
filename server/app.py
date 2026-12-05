@@ -508,11 +508,15 @@ class App:
             return {"version": get_version()}
 
         @app.get("/api/projects")
-        def api_projects(category: str = "all") -> list[dict[str, Any]]:
+        def api_projects(category: str = "all", workspace: str = "") -> list[dict[str, Any]]:
             items = self._project_metrics_list()
             cat = (category or "all").strip().lower()
             if cat in ("active", "archived", "deleted"):
-                return [p for p in items if p.get("category") == cat]
+                items = [p for p in items if p.get("category") == cat]
+            # Keep the default response unchanged while allowing workspace views
+            # to avoid client-side filtering of the complete project list.
+            if workspace.strip():
+                items = [p for p in items if p.get("workspace") == workspace.strip()]
             return items
 
         @app.post("/api/register")
