@@ -106,6 +106,30 @@ def test_tool_imports():
         return False
 
 
+def test_projects_workspace_filter():
+    """The REST project list can be narrowed without changing its default shape."""
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+    from server.app import App
+    from server.config import Config
+    from server.store import Store
+
+    with TemporaryDirectory() as data_dir:
+        cfg = Config(data_dir=Path(data_dir))
+        store = Store(cfg.db_path)
+        store.upsert_project("alpha-app", "/tmp/alpha-app", "/workspaces/alpha-app", workspace="alpha")
+        store.upsert_project("beta-app", "/tmp/beta-app", "/workspaces/beta-app", workspace="beta")
+        app = App(cfg, store)
+        route = next(r for r in app.fastapi.routes if getattr(r, "path", "") == "/api/projects")
+
+        endpoint = getattr(route, "endpoint")
+        all_projects = endpoint()
+        alpha_projects = endpoint(workspace=" alpha ")
+
+        assert {p["name"] for p in all_projects} == {"alpha-app", "beta-app"}
+        assert [p["name"] for p in alpha_projects] == ["alpha-app"]
+
+
 def test_configuration_scenarios():
     """Test various configuration scenarios"""
     try:
