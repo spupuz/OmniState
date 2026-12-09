@@ -1213,7 +1213,8 @@ class Store:
             with self._lock:
                 cur.close()
         # Same serialization session_start emits, so the loaded side is exact.
-        ctx_json = json.dumps(ctx if ctx is not None else self.session_context(project_id), indent=2)
+        # Use compact JSON (FastAPI default) for accurate token measurement.
+        ctx_json = json.dumps(ctx if ctx is not None else self.session_context(project_id), separators=(',', ':'))
         loaded = _count_tokens_batch([ctx_json])[0]
         return {
             "storedTokens": stored,
@@ -1407,7 +1408,8 @@ class Store:
                 "shared_memory": shared_dump,
                 "recall": m["recall"],
             }
-            contexts_to_encode.append(json.dumps(ctx, indent=2))
+            # Use compact JSON (FastAPI default) for accurate token measurement.
+            contexts_to_encode.append(json.dumps(ctx, separators=(',', ':')))
             pids.append(pid)
 
         if contexts_to_encode:
