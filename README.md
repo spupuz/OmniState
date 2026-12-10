@@ -1,4 +1,4 @@
-# OmniState v2.48.1
+# OmniState v2.49.0
 
 <p align="center">
   <img src="server/favicon.svg" alt="OmniState logo" width="80" height="80">
@@ -101,7 +101,7 @@ When `OMNISTATE_AUTH_TOKEN` is set in `.env`, the server requires a **Bearer tok
 
 **Dashboard-only access without token:** Set `OMNISTATE_DASHBOARD_AUTH=false` in `.env` to allow the web dashboard (and its API calls from the browser) to work without a token, while `/api/*` and `/mcp` remain protected for programmatic clients. This is useful on trusted LANs where you want the UI open but still require the token for MCP tools.
 
-Verify: `curl http://localhost:8347/health` → `{"status":"ok","version":"X.Y.Z",...}` (the version always mirrors `VERSION.txt`). With a token set, `curl http://localhost:8347/api/projects` returns **401** unless you send `-H "Authorization: Bearer $TOKEN"`; it accepts an optional `?category=active|archived|deleted|all` filter (default `all`).
+Verify: `curl http://localhost:8347/health` → `{"status":"ok","version":"X.Y.Z",...}` (the version always mirrors `VERSION.txt`). With a token set, `curl http://localhost:8347/api/projects` returns **401** unless you send `-H "Authorization: Bearer $TOKEN"`; it accepts an optional `?category=active|archived|deleted|all` filter (default `all`) and an optional `?workspace=<path>` filter that narrows the list to projects registered under that workspace path.
 
 ### Where the data lives (mount points)
 
@@ -347,6 +347,7 @@ Mounts:  DATA_HOST_DIR → /data (rw)   |   PROJECTS_ROOT → /workspaces (read-
 
 - The server is the **single source of truth**; old per-project files (v1) can be imported once via `project_import_legacy`.
 - **Performance**: `Store.all_project_metrics()` uses SQLite window functions (`ROW_NUMBER() OVER(PARTITION BY ...)`) to push sorting and top-N filtering directly to the database, eliminating Python dictionary allocations and improving token counting efficiency. The token-count scan skips shared/global memories (`project_id IS NULL`) since they do not contribute to per-project metrics or token savings.
+- **Token measurement**: `storedTokens` and `loadedTokens` are both counted with a real tokenizer. The loaded side is measured against the exact payload the transport sends — compact JSON (`separators=(",", ":")`, the FastAPI default) rather than the pretty `indent=2` form — so the reported savings match what a client actually receives, without indentation-noise overhead.
 - **Indexes**: the `memory` table carries composite indexes for the hot query paths — including `idx_memory_project_kind_lifecycle_created` on `(project_id, kind, lifecycle_state, created_at)`, which turns the `session_context` / `list_tasks` / `all_project_metrics` scans (project-scoped, filtered by kind and lifecycle, ordered by `created_at`) into index searches instead of full scans with a temporary B-tree sort.
 - **Performance**: New `App.get_project_metrics(project_id)` provides O(1) single-project metric lookup from the TTL-cached dictionary instead of generating a full metrics list and filtering — used by `/api/projects/{name}`, `project_summary`, and `project_metrics` MCP tools.
 - All SQLite access is serialized through a single re-entrant connection lock. Bulk reads (`Store.all_project_metrics()` behind the dashboard Projects/Overview lists, and `Store.context_token_measure()` when measuring stored tokens) stream natively via `cursor.execute()` + `fetchmany(1000)` over `sqlite3.Row`, avoiding generic `q_iter()` dictionary allocations (only rows that are actually kept are cast with `dict(r)`), so allocation overhead is minimal even on large indexes and the lock is released between chunks. `Store.q_iter()` itself uses `yield from map(dict, rows)` (C-level `map`) to cut Python interpreter overhead for any remaining callers. Task fields (`status`, `title`) are projected directly in the SQL via `json_extract()`/`json_valid()` rather than parsed with `json.loads()` in Python, so no per-row JSON decoding happens in the hot path.
@@ -552,7 +553,12 @@ The skills' slash-command UX (`/start-session`, `/snapshot-session`, `/cost-setu
 
 ## Changelog
 
-### v2.48.1 (current)
+### v2.49.0 (current)
+
+- **Features (PR #212)**: `GET /api/projects` accepts an optional `workspace` query parameter that narrows the list to projects under a given workspace path (whitespace-trimmed); the default response shape is unchanged, so existing clients are unaffected.
+- **Performance (PR #213)**: token measurement counts the compact JSON payload the transport actually sends (FastAPI `separators=(",", ":")`) instead of the pretty `indent=2` serialization, so `loadedTokens` and the dashboard token savings match what MCP clients really receive.
+
+### v2.48.1
 
 - **Performance (PR #210)**: added the composite index `idx_memory_project_kind_lifecycle_created` on `memory(project_id, kind, lifecycle_state, created_at)` — `session_context`, `list_tasks` and `all_project_metrics` now use an index search instead of a full table scan plus temporary B-tree sort.
 - **Accessibility (PR #211)**: command-palette items are native `<button type="button">` elements (no more `div[onclick]`), so keyboard and screen-reader support is built in; selecting a command now also closes the palette.
