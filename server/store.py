@@ -1142,9 +1142,6 @@ class Store:
         Single source of truth so token measurements always match what the
         assistant actually receives.
         """
-        def _clip(text: str, limit: int) -> str:
-            text = (text or "").strip()
-            return text if len(text) <= limit else text[:limit].rstrip() + "…"
 
         active = []
         # ⚡ Bolt: Push task JSON parsing to SQLite using json_extract to avoid massive dict allocations
@@ -1163,27 +1160,43 @@ class Store:
                 "title": t["task_title"] if t["task_title"] is not None else t["title"],
                 "status": t["task_status"]
             })
+        # ⚡ Bolt: Push content clipping to SQL (SUBSTR + ellipsis) to avoid transferring
+        # large strings that are immediately truncated in Python (_clip).
         recent = self.q(
-            "SELECT title, content, created_at FROM memory WHERE project_id = ? AND lifecycle_state = 'active' "
+            "SELECT title, "
+            "  CASE "
+            "    WHEN length(content) > 600 THEN substr(content, 1, 597) || '...' "
+            "    ELSE content "
+            "  END as content, "
+            "  created_at "
+            "FROM memory WHERE project_id = ? AND lifecycle_state = 'active' "
             "AND kind IN ('chunk','summary') ORDER BY created_at DESC LIMIT 3",
             (project_id,),
         )
+        # ⚡ Bolt: memory_recall_for uses ROW_NUMBER + SUBSTR for clipping.
         recall = self.memory_recall_for(project_id, limit=8)
+        # ⚡ Bolt: Push content clipping to SQL for shared memories too.
         shared = self.q(
-            "SELECT title, content, tags FROM memory WHERE scope = 'shared' AND lifecycle_state = 'active' "
+            "SELECT title, "
+            "  CASE "
+            "    WHEN length(content) > 200 THEN substr(content, 1, 197) || '...' "
+            "    ELSE content "
+            "  END as content, "
+            "  tags "
+            "FROM memory WHERE scope = 'shared' AND lifecycle_state = 'active' "
             "ORDER BY created_at DESC LIMIT 5"
         )
         return {
             "open_tasks": active,
             "recent_memory": [
-                {"title": m["title"], "content": _clip(m["content"], 600), "created_at": m["created_at"]}
+                {"title": m["title"], "content": m["content"], "created_at": m["created_at"]}
                 for m in recent
             ],
             "shared_memory": [
-                {"title": m["title"], "content": _clip(m["content"], 200), "tags": m["tags"]} for m in shared
+                {"title": m["title"], "content": m["content"], "tags": m["tags"]} for m in shared
             ],
             "recall": [
-                {"title": m["title"], "content": _clip(m["content"], 400), "created_at": m["created_at"]}
+                {"title": m["title"], "content": m["content"], "created_at": m["created_at"]}
                 for m in recall
             ],
         }
@@ -1224,10 +1237,18 @@ class Store:
 
     def memory_recall_for(self, project_id: int, limit: int = 8) -> list[dict[str, Any]]:
         """Reduced-context recall for session start (active notes only)."""
+        # ⚡ Bolt: Push content clipping to SQL (SUBSTR + ellipsis) to avoid transferring
+        # large strings that are immediately truncated in Python (_clip).
         kinds = ("chunk", "summary", "task")
         ph = ",".join("?" * len(kinds))
         return self.q(
-            f"SELECT title, content, created_at FROM memory WHERE project_id = ? "
+            f"SELECT title, "
+            f"  CASE "
+            f"    WHEN length(content) > 400 THEN substr(content, 1, 397) || '...' "
+            f"    ELSE content "
+            f"  END as content, "
+            f"  created_at "
+            f"FROM memory WHERE project_id = ? "
             f"AND lifecycle_state = 'active' AND kind NOT IN ({ph}) "
             "ORDER BY updated_at DESC LIMIT ?",
             (project_id, *kinds, int(limit)),
@@ -1289,9 +1310,8 @@ class Store:
         """Bulk metrics for every project (dashboard list): single streaming pass
         so the N+1 bottleneck is gone, with the same measured token savings that
         context_token_measure() reports (tiktoken stored-minus-loaded)."""
-        def _clip(text: str, limit: int) -> str:
-            text = (text or "").strip()
-            return text if len(text) <= limit else text[:limit].rstrip() + "…"
+        # ⚡ Bolt: Content clipping is now done in SQL (SUBSTR + ellipsis) in
+        # recent/recall/shared queries, so no Python _clip helper is needed.
 
         res: dict[int, dict[str, Any]] = {
             r["id"]: {
@@ -1354,8 +1374,16 @@ class Store:
                 })
 
         # 3. Fetch top 3 recent items per project via ROW_NUMBER to avoid massive python sorts
+        # ⚡ Bolt: Push content clipping to SQL (SUBSTR + ellipsis) to avoid transferring
+        # large strings that are immediately truncated in Python (_clip).
         sql_recent = """
-            SELECT project_id, title, content, created_at FROM (
+            SELECT project_id, title,
+                   CASE
+                     WHEN length(content) > 600 THEN substr(content, 1, 597) || '...'
+                     ELSE content
+                   END as content,
+                   created_at
+            FROM (
                 SELECT project_id, title, content, created_at,
                        ROW_NUMBER() OVER(PARTITION BY project_id ORDER BY created_at DESC) as rn
                 FROM memory
@@ -1366,13 +1394,21 @@ class Store:
             if (pid := r["project_id"]) in res:
                 res[pid]["recent_memory"].append({
                     "title": r["title"],
-                    "content": _clip(r["content"], 600),
+                    "content": r["content"],
                     "created_at": r["created_at"]
                 })
 
         # 4. Fetch top 8 recall items per project via ROW_NUMBER
+        # ⚡ Bolt: Push content clipping to SQL (SUBSTR + ellipsis) to avoid transferring
+        # large strings that are immediately truncated in Python (_clip).
         sql_recall = """
-            SELECT project_id, title, content, created_at FROM (
+            SELECT project_id, title,
+                   CASE
+                     WHEN length(content) > 400 THEN substr(content, 1, 397) || '...'
+                     ELSE content
+                   END as content,
+                   created_at
+            FROM (
                 SELECT project_id, title, content, created_at,
                        ROW_NUMBER() OVER(PARTITION BY project_id ORDER BY updated_at DESC) as rn
                 FROM memory
@@ -1383,14 +1419,21 @@ class Store:
             if (pid := r["project_id"]) in res:
                 res[pid]["recall"].append({
                     "title": r["title"],
-                    "content": _clip(r["content"], 400),
+                    "content": r["content"],
                     "created_at": r["created_at"]
                 })
 
+        # ⚡ Bolt: Push content clipping to SQL for shared memories too.
         shared_dump = [
-            {"title": m["title"], "content": _clip(m["content"], 200), "tags": m["tags"]}
+            {"title": m["title"], "content": m["content"], "tags": m["tags"]}
             for m in self.q(
-                "SELECT title, content, tags FROM memory WHERE scope = 'shared' AND lifecycle_state = 'active' "
+                "SELECT title, "
+                "  CASE "
+                "    WHEN length(content) > 200 THEN substr(content, 1, 197) || '...' "
+                "    ELSE content "
+                "  END as content, "
+                "  tags "
+                "FROM memory WHERE scope = 'shared' AND lifecycle_state = 'active' "
                 "ORDER BY created_at DESC LIMIT 5"
             )
         ]
