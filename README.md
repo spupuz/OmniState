@@ -1,4 +1,4 @@
-# OmniState v2.49.0
+# OmniState v2.49.1
 
 <p align="center">
   <img src="server/favicon.svg" alt="OmniState logo" width="80" height="80">
@@ -299,7 +299,7 @@ OmniState can bridge to [Supermemory](https://github.com/supermemoryai/supermemo
 
 1. **Configuration** (`server/config.py`): a `SupermemoryConfig` dataclass is part of the main `Config`, loaded from `config.json` and overridable via env vars (`SUPERMEMORY_ENABLED`, `SUPERMEMORY_API_KEY`, `SUPERMEMORY_BASE_URL`, `SUPERMEMORY_API_VERSION`, `SUPERMEMORY_DEFAULT_SPACE`).
 
-2. **REST client** (`server/supermemory_client.py`): a thin `httpx`-based client that calls the Supermemory REST API (v5) — `search`, `profile`, `add`, `sync`, `status`. All methods are synchronous and wrapped with `asyncio.to_thread` by the MCP tools.
+2. **REST client** (`server/supermemory_client.py`): a thin `httpx`-based client that calls the Supermemory REST API (v5) — `search`, `profile`, `add`, `sync`, `status`. Namespaces are validated (alphanumerics, `-`, `_`, `.`, no leading/trailing dot, no `..`) to prevent path traversal / SSRF. All methods are synchronous and wrapped with `asyncio.to_thread` by the MCP tools.
 
 3. **Built-in local server** (`supermemory_server.py`): a FastAPI server on port 6767 that ships inside the container and implements the Supermemory API v5 endpoints locally. It persists data to `/data/supermemory_local.json`. The container entrypoint (`entrypoint.sh`) starts it automatically and waits for `/health` before launching OmniState.
 
@@ -553,7 +553,13 @@ The skills' slash-command UX (`/start-session`, `/snapshot-session`, `/cost-setu
 
 ## Changelog
 
-### v2.49.0 (current)
+### v2.49.1 (current)
+
+- **Performance (PR #214)**: session context / recall / metrics queries clip content in SQL (`SUBSTR` + ellipsis) instead of fetching full strings and truncating in Python, reducing allocation on large memories.
+- **Performance (PR #215)**: removed redundant Python-side tag re-filtering in `memory_search` (tags are already filtered in SQL).
+- **Security (PR #216)**: `supermemory` namespace is now validated (alphanumerics, `-`, `_`, `.`, no leading/trailing dot, no `..`) to prevent path traversal / SSRF via a crafted namespace.
+
+### v2.49.0
 
 - **Features (PR #212)**: `GET /api/projects` accepts an optional `workspace` query parameter that narrows the list to projects under a given workspace path (whitespace-trimmed); the default response shape is unchanged, so existing clients are unaffected.
 - **Performance (PR #213)**: token measurement counts the compact JSON payload the transport actually sends (FastAPI `separators=(",", ":")`) instead of the pretty `indent=2` serialization, so `loadedTokens` and the dashboard token savings match what MCP clients really receive.
