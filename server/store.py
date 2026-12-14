@@ -804,15 +804,6 @@ class Store:
         collapsed.sort(key=lambda r: (r.get("score", 0), r.get("relevance", 0), r.get("coverage", 0)), reverse=True)
         has_more = len(collapsed) > offset + limit
         top = collapsed[offset:offset + limit]
-        # Tag filtering: if tags provided, keep only those where all tags are present in the entry's tags
-        if tags:
-            # Normalize tags to lower case for comparison
-            tag_set = set(t.lower().strip() for t in tags)
-            def entry_has_all_tags(entry):
-                entry_tags = _text_tokens(entry.get("tags") or "")
-                # Check if every tag in tag_set is in entry_tags (case-insensitive already handled by _text_tokens lowercasing)
-                return all(tag in entry_tags for tag in tag_set)
-            top = [r for r in top if entry_has_all_tags(r)]
         self._record_exposures([int(r["id"]) for r in top], query)
         return _envelope(top, has_more)
 
