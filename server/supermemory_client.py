@@ -7,11 +7,17 @@ async callers (MCP tools) wrap them with ``asyncio.to_thread``.
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any
 
 import httpx
 
 log = logging.getLogger("omnistate.supermemory")
+
+# Namespace validation: only alphanumeric, hyphens, underscores, dots
+# Must not start/end with dot, must not contain path traversal sequences
+# Must not contain consecutive dots (..)
+_NAMESPACE_RE = re.compile(r"^(?!.*\.\.)[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?$")
 
 
 class SupermemoryError(Exception):
@@ -85,6 +91,12 @@ class SupermemoryClient:
 
     def _namespace(self, namespace: str | None) -> str:
         ns = (namespace or "").strip() or self.default_space
+        # Validate namespace to prevent path traversal / SSRF
+        if not _NAMESPACE_RE.fullmatch(ns):
+            raise SupermemoryError(
+                f"Invalid namespace '{ns}': only alphanumeric, hyphens, underscores, dots allowed; "
+                f"must not start/end with dot; no path traversal sequences"
+            )
         return ns
 
     # ---------- public API ----------
