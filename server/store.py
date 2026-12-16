@@ -712,7 +712,8 @@ class Store:
         # Pure temporal query (dates only, no remaining tokens)
         if not tokens and (start or end):
             rows = self._recall_by_time(project, scope, start, end, limit, include_outdated)
-            return _envelope([self._score_row(r, debug) for r in rows], False)
+            familiarity = self._familiarity_boost_bulk([int(r["id"]) for r in rows])
+            return _envelope([self._score_row(r, debug, familiarity=familiarity.get(int(r["id"]), 0.0)) for r in rows], False)
 
         if not tokens:
             return _envelope([], False)
@@ -782,7 +783,9 @@ class Store:
             r["keyword_rank"] = rank_i
         rows.sort(key=lambda r: r["coverage"], reverse=True)
 
-        scored = [self._score_row(r, debug) for r in rows]
+        # Batch familiarity lookup (one query) instead of one query per candidate.
+        familiarity = self._familiarity_boost_bulk([int(r["id"]) for r in rows])
+        scored = [self._score_row(r, debug, familiarity=familiarity.get(int(r["id"]), 0.0)) for r in rows]
         keep = []
         for r in scored:
             if r.get("relevance") < self._relevance_gate(len(q_tokens), r.get("coverage", 0)):
@@ -837,7 +840,7 @@ class Store:
             return 0.75
         return 0.55
 
-    def _score_row(self, r: dict[str, Any], debug: bool = False) -> dict[str, Any]:
+    def _score_row(self, r: dict[str, Any], debug: bool = False, *, familiarity: float | None = None) -> dict[str, Any]:
         """Apply the retrieval scoring model to a candidate row."""
         q_tokens = []
         # coverage/tag scores were attached by the caller (or default for time rows)
@@ -851,7 +854,7 @@ class Store:
         importance = self._decayed_importance(r, importance)
         base = 0.9 * relevance + 0.1 * importance
 
-        fam = self._familiarity_boost(int(r["id"]))
+        fam = self._familiarity_boost(int(r["id"])) if familiarity is None else familiarity
         score = base + (1 - base) * fam
         out = dict(r)
         out["score"] = round(score, 4)
@@ -893,6 +896,23 @@ class Store:
             (mem_id, cutoff.strftime("%Y-%m-%d")),
         )["n"] or 0
         return 0.03 * (1 - math.exp(-n / 5))
+
+    def _familiarity_boost_bulk(self, mem_ids: list[int]) -> dict[int, float]:
+        """Batch familiarity lookup to avoid one DB round-trip per candidate.
+
+        Returns a {memory_id: boost} map; missing ids default to 0.0 in callers.
+        """
+        if not mem_ids:
+            return {}
+        days = 30
+        cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%d")
+        placeholders = ",".join("?" * len(mem_ids))
+        rows = self.q(
+            "SELECT memory_id, COUNT(DISTINCT recalled_on) AS n FROM memory_recall_exposures "
+            f"WHERE memory_id IN ({placeholders}) AND recalled_on >= ? GROUP BY memory_id",
+            tuple(mem_ids) + (cutoff,),
+        )
+        return {int(r["memory_id"]): 0.03 * (1 - math.exp(-int(r["n"] or 0) / 5)) for r in rows}
 
     def _record_exposures(self, mem_ids: list[int], query: str) -> None:
         if not mem_ids or not query.strip():
