@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from typing import Any
 
@@ -308,22 +309,42 @@ class GithubClient:
         all_repos: list[dict[str, Any]] = []
         author_counts: dict[str, int] = {}
         label_counts: dict[str, int] = {}
-        for login in accounts:
-            if method == "graphql":
-                result = self.scan_graphql(login, extended=extended, include_collab=include_collab)
-                repos = result["repos"]
-                for author, count in result["authors"].items():
-                    author_counts[author] = author_counts.get(author, 0) + count
-                for label, count in result["labels"].items():
-                    label_counts[label] = label_counts.get(label, 0) + count
-            else:
-                repos = self.list_repos_rest(login)
-                self.count_rest(repos)
+
+        def _filter(repos: list[dict[str, Any]]) -> list[dict[str, Any]]:
             if not include_forks:
                 repos = [r for r in repos if not r.get("fork")]
             if not include_archived:
                 repos = [r for r in repos if not r.get("archived")]
-            all_repos.extend(repos)
+            return repos
+
+        if method == "graphql":
+            # ⚡ Bolt: Per-account GraphQL scans are independent network calls,
+            # so run them concurrently instead of sequentially: a multi-account
+            # scan now takes roughly the time of the slowest account instead
+            # of the sum. Headers/token are read-only per client and pool.map
+            # yields results in account order, so output stays deterministic.
+            # Fork/archived filtering is per-repo, so filtering the merged
+            # list is equivalent to filtering per account.
+            workers = max(1, min(len(accounts), CONCURRENCY))
+
+            def _scan_account(login: str) -> tuple[list[dict[str, Any]], dict[str, int], dict[str, int]]:
+                result = self.scan_graphql(login, extended=extended, include_collab=include_collab)
+                return result["repos"], result["authors"], result["labels"]
+
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                for repos, authors, labels in pool.map(_scan_account, accounts):
+                    all_repos.extend(repos)
+                    for author, count in authors.items():
+                        author_counts[author] = author_counts.get(author, 0) + count
+                    for label, count in labels.items():
+                        label_counts[label] = label_counts.get(label, 0) + count
+            all_repos = _filter(all_repos)
+        else:
+            for login in accounts:
+                repos = self.list_repos_rest(login)
+                self.count_rest(repos)
+                all_repos.extend(_filter(repos))
+
         return {
             "method": method,
             "repos": all_repos,
