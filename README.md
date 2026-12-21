@@ -553,7 +553,12 @@ The skills' slash-command UX (`/start-session`, `/snapshot-session`, `/cost-setu
 
 ## Changelog
 
-### v2.49.1 (current)
+### v2.49.2 (current)
+
+- **Performance (PR #217)**: `memory_search` now does a single batched familiarity-boost lookup instead of one DB round-trip per candidate row, reducing query overhead on scored recall.
+- **Performance (PR #218)**: `GithubClient.scan` runs per-account GraphQL scans concurrently via `ThreadPoolExecutor` — multi-account scans take roughly the time of the slowest account instead of the sum; REST mode and results are unchanged.
+
+### v2.49.1
 
 - **Performance (PR #214)**: session context / recall / metrics queries clip content in SQL (`SUBSTR` + ellipsis) instead of fetching full strings and truncating in Python, reducing allocation on large memories.
 - **Performance (PR #215)**: removed redundant Python-side tag re-filtering in `memory_search` (tags are already filtered in SQL).
