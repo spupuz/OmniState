@@ -210,9 +210,14 @@ class GithubClient:
         p = 2
         while len(all_repos) % 100 == 0 and len(all_repos) > 0 and p <= MAX_PAGES:
             res = page(kind, p)
-            if res.status_code != 200 or not res.json():
+            # ⚡ Bolt: Parse each paginated response once instead of twice
+            # (the second res.json() re-decoded up to 100 repos per page).
+            if res.status_code != 200:
                 break
-            all_repos.extend(res.json())
+            data = res.json()
+            if not data:
+                break
+            all_repos.extend(data)
             p += 1
         return [
             {
