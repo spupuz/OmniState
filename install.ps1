@@ -4,7 +4,7 @@
 # Clone repo if not present
 if (-not (Test-Path "OmniState")) {
     Write-Host "Cloning OmniState repository..."
-    git clone https://github.com/spupuz/Omnistate.git OmniState
+    git clone https://github.com/spupuz/OmniState.git OmniState
 }
 Set-Location OmniState
 
