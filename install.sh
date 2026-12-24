@@ -7,7 +7,7 @@ set -e
 # Clone repo if not present
 if [ ! -d "OmniState" ]; then
   echo "Cloning OmniState repository..."
-  git clone https://github.com/spupuz/Omnistate.git OmniState || exit 1
+  git clone https://github.com/spupuz/OmniState.git OmniState || exit 1
 fi
 cd OmniState
 
