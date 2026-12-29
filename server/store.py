@@ -618,11 +618,15 @@ class Store:
         rows = self.list_tasks(project_id, status="done")
         archived: list[dict[str, Any]] = []
         with self.tx() as conn:
-            for t in rows:
+            if rows:
                 conn.execute(
-                    "UPDATE memory SET lifecycle_state = 'archived', updated_at = ? WHERE id = ?",
-                    (now, int(t["id"])),
+                    "UPDATE memory SET lifecycle_state = 'archived', updated_at = ? WHERE id IN ({})".format(
+                        ",".join("?" * len(rows))
+                    ),
+                    (now,) + tuple(int(t["id"]) for t in rows),
                 )
+            archived: list[dict[str, Any]] = []
+            for t in rows:
                 archived.append({"id": t["id"], "title": t.get("title")})
         return archived
 
