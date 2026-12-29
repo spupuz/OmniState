@@ -614,6 +614,8 @@ class App:
         def api_memory(q: str = "", project: str = "", scope: str = "all", limit: int = 20,
                        startDate: str = "", endDate: str = "", include_outdated: bool = False,
                        tags: str = "", cursor: str = "") -> Any:
+            # Clamp limit to a sane bound to prevent unbounded result sets.
+            limit = max(1, min(int(limit or 20), 200))
             # Without a cursor this still returns a plain list (legacy shape).
             return self.store.search_memory(
                 q, project=project or None, scope=scope, limit=limit,
