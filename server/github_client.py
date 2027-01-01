@@ -345,10 +345,19 @@ class GithubClient:
                         label_counts[label] = label_counts.get(label, 0) + count
             all_repos = _filter(all_repos)
         else:
-            for login in accounts:
+            def _scan_account_rest(login: str) -> tuple[list[dict[str, Any]], dict[str, int], dict[str, int]]:
                 repos = self.list_repos_rest(login)
                 self.count_rest(repos)
-                all_repos.extend(_filter(repos))
+                return _filter(repos), {}, {}
+
+            workers = max(1, min(len(accounts), CONCURRENCY))
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                for repos, authors, labels in pool.map(_scan_account_rest, accounts):
+                    all_repos.extend(repos)
+                    for author, count in authors.items():
+                        author_counts[author] = author_counts.get(author, 0) + count
+                    for label, count in labels.items():
+                        label_counts[label] = label_counts.get(label, 0) + count
 
         return {
             "method": method,
