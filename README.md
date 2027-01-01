@@ -1,4 +1,4 @@
-# OmniState v2.49.3
+# OmniState v2.49.4
 
 <p align="center">
   <img src="server/favicon.svg" alt="OmniState logo" width="80" height="80">
@@ -553,17 +553,22 @@ The skills' slash-command UX (`/start-session`, `/snapshot-session`, `/cost-setu
 
 ## Changelog
 
-### v2.49.2
+### v2.49.4 (current)
 
-- **Performance (PR #217)**: `memory_search` now does a single batched familiarity-boost lookup instead of one DB round-trip per candidate row, reducing query overhead on scored recall.
-- **Performance (PR #218)**: `GithubClient.scan` runs per-account GraphQL scans concurrently via `ThreadPoolExecutor` — multi-account scans take roughly the time of the slowest account instead of the sum; REST mode and results are unchanged.
+- **Performance (PR #224)**: `GithubClient.scan` parallelizes REST account scans via `ThreadPoolExecutor` — multi-account REST scans now run concurrently instead of sequentially.
+- **Accessibility (PR #223)**: Token savings progress bar in the Overview dashboard now has proper ARIA `role="progressbar"` attributes (`aria-label`, `aria-valuemin`, `aria-valuemax`, `aria-valuenow`) for screen readers.
 
-### v2.49.3 (current)
+### v2.49.3
 
 - **Bugfix (Bolt)**: `list_repos_rest` now parses each paginated response once instead of twice, avoiding redundant JSON decoding (PR #219)
 - **Bugfix (Forge)**: corrected install script clone URL (PR #220)
 - **Bugfix (Sentinel)**: `/api/memory` limit now clamped to 200 max to prevent unbounded result sets (PR #221)
 - **Bugfix (Bolt)**: `archive_done_tasks` UPDATE now uses batched `IN (?)` instead of N individual round-trips (PR #222)
+
+### v2.49.2
+
+- **Performance (PR #217)**: `memory_search` now does a single batched familiarity-boost lookup instead of one DB round-trip per candidate row, reducing query overhead on scored recall.
+- **Performance (PR #218)**: `GithubClient.scan` runs per-account GraphQL scans concurrently via `ThreadPoolExecutor` — multi-account scans take roughly the time of the slowest account instead of the sum; REST mode and results are unchanged.
 
 ### v2.49.1
 
