@@ -27,7 +27,7 @@ async function loadOverview() {
         </div>
         <p class="text-2xl font-bold font-outfit ${c.c} leading-tight break-words">${c.v}</p>
         ${c.sub ? `<p class="text-xs text-slate-400 mt-1">${c.sub}</p>` : ''}
-        ${c.bar ? `<div class="mt-3"><div class="flex justify-between text-xs text-slate-400 mb-1"><span>${c.bar.label}</span><span>${c.bar.value}%</span></div><div class="w-full h-1.5 overflow-hidden rounded-full" style="background:var(--border)"><div style="width:${c.bar.value}%;height:100%;background:var(--accent)"></div></div></div>` : ''}
+        ${c.bar ? `<div class="mt-3" role="progressbar" aria-label="${esc(c.bar.label)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${c.bar.value}"><div class="flex justify-between text-xs text-slate-400 mb-1"><span>${c.bar.label}</span><span>${c.bar.value}%</span></div><div class="w-full h-1.5 overflow-hidden rounded-full" style="background:var(--border)"><div style="width:${c.bar.value}%;height:100%;background:var(--accent)"></div></div></div>` : ''}
       </div>`).join('');
     const projects = (await api('/api/projects')).filter(p => (p.category || 'active') === 'active');
     const projWrap = $('overview-projects'); if (projWrap) projWrap.innerHTML = projects.length ? projects.map(p => `
